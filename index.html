@@ -1,0 +1,1311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STOMPBOX — JavaScript Pedalboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Oswald:wght@300;400;600;700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-void:    #0b0c0e;
+      --bg-deep:    #111318;
+      --bg-rack:    #181b21;
+      --bg-pedal:   #1e2028;
+      --bg-surface: #252830;
+      --bg-raised:  #2d3040;
+      --border-dim: #2a2d38;
+      --border-med: #3a3f52;
+      --border-hi:  #4e5470;
+      --amber:      #f5a623;
+      --amber-dim:  #7a5210;
+      --teal:       #2dd4bf;
+      --red:        #ff4757;
+      --red-dim:    #5c1219;
+      --green:      #2ecc71;
+      --white:      #eceef5;
+      --gray-hi:    #9ba3bf;
+      --gray-med:   #5c6380;
+      --gray-lo:    #2d3248;
+      --knob-body:  #252830;
+      --font-display:'Oswald', sans-serif;
+      --font-mono:  'Share Tech Mono', monospace;
+      --font-body:  'DM Sans', sans-serif;
+      --pedal-shadow: 0 8px 32px rgba(0,0,0,0.6), 0 2px 8px rgba(0,0,0,0.4);
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { min-height: 100vh; background: var(--bg-void); color: var(--white); font-family: var(--font-body); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+    body {
+      background:
+        radial-gradient(ellipse 120% 60% at 50% -10%, rgba(245,166,35,0.04) 0%, transparent 60%),
+        radial-gradient(ellipse 80% 40% at 80% 100%, rgba(45,212,191,0.03) 0%, transparent 50%),
+        var(--bg-void);
+    }
+    body::before {
+      content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 9999;
+      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.025) 2px, rgba(0,0,0,0.025) 4px);
+    }
+
+    /* ── SPLASH ── */
+    .splash {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; z-index: 1000;
+      background: var(--bg-void); transition: opacity 0.8s ease, visibility 0.8s ease;
+    }
+    .splash.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+    .splash-logo {
+      font-family: var(--font-display); font-size: clamp(3rem, 8vw, 6rem); font-weight: 700;
+      letter-spacing: 0.15em; color: var(--amber); margin-bottom: 0.25em;
+      text-shadow: 0 0 60px rgba(245,166,35,0.5); animation: logoPulse 3s ease infinite;
+    }
+    @keyframes logoPulse {
+      0%,100%{text-shadow:0 0 60px rgba(245,166,35,.5),0 0 120px rgba(245,166,35,.2)}
+      50%{text-shadow:0 0 80px rgba(245,166,35,.8),0 0 160px rgba(245,166,35,.3)}
+    }
+    .splash-tagline { font-family: var(--font-mono); font-size: .85rem; color: var(--gray-med); letter-spacing: .3em; margin-bottom: 3rem; }
+    .splash-buttons { display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center; }
+    .splash-btn {
+      font-family: var(--font-display); font-size: 1rem; font-weight: 600;
+      letter-spacing: .12em; padding: 1rem 2.5rem; border: 1px solid; cursor: pointer;
+      transition: all .2s ease; position: relative; overflow: hidden; text-transform: uppercase;
+    }
+    .splash-btn::before { content:''; position:absolute; inset:0; opacity:0; transition:opacity .2s ease; }
+    .splash-btn:hover::before { opacity:1; }
+    .splash-btn--live { background:var(--amber); border-color:var(--amber); color:var(--bg-void); }
+    .splash-btn--live::before { background:rgba(255,255,255,.15); }
+    .splash-btn--live:hover { box-shadow:0 0 30px rgba(245,166,35,.5); }
+    .splash-btn--clip { background:transparent; border-color:var(--border-med); color:var(--gray-hi); }
+    .splash-btn--clip::before { background:var(--bg-raised); }
+    .splash-btn--clip:hover { border-color:var(--gray-hi); color:var(--white); }
+    .splash-links { display:flex; gap:2rem; margin-top:2.5rem; font-size:.75rem; color:var(--gray-med); font-family:var(--font-mono); }
+    .splash-links a { color:inherit; text-decoration:none; transition:color .2s; }
+    .splash-links a:hover { color:var(--amber); }
+
+    /* ── APP SHELL ── */
+    .app { display:flex; flex-direction:column; height:100vh; opacity:0; transition:opacity .6s ease; }
+    .app.visible { opacity:1; }
+
+    /* ── HEADER ── */
+    .rack-header {
+      background:var(--bg-deep); border-bottom:1px solid var(--border-dim);
+      padding:0 1.5rem; display:flex; align-items:center; justify-content:space-between;
+      height:56px; flex-shrink:0; position:relative;
+    }
+    .rack-header::after {
+      content:''; position:absolute; bottom:-2px; left:0; right:0; height:2px;
+      background:linear-gradient(90deg,transparent,var(--amber),transparent); opacity:.4;
+    }
+    .rack-brand { display:flex; align-items:baseline; gap:.6rem; }
+    .rack-brand-name { font-family:var(--font-display); font-size:1.3rem; font-weight:700; letter-spacing:.15em; color:var(--amber); }
+    .rack-brand-sub { font-family:var(--font-mono); font-size:.55rem; color:var(--gray-med); letter-spacing:.2em; }
+    .rack-status { display:flex; align-items:center; gap:1.2rem; }
+    .status-item { display:flex; align-items:center; gap:.4rem; font-family:var(--font-mono); font-size:.65rem; color:var(--gray-med); letter-spacing:.08em; }
+    .status-led { width:8px; height:8px; border-radius:50%; background:var(--gray-lo); transition:all .3s ease; }
+    .status-led.active { background:var(--green); box-shadow:0 0 8px var(--green),0 0 16px rgba(46,204,113,.4); }
+    .status-led.clipping { background:var(--red); box-shadow:0 0 8px var(--red); }
+
+    /* ── TOOLBAR ── */
+    .toolbar {
+      background:var(--bg-rack); border-bottom:1px solid var(--border-dim);
+      padding:0 1.5rem; display:flex; align-items:center; gap:1rem;
+      height:44px; flex-shrink:0; overflow-x:auto;
+    }
+    .toolbar-label { font-family:var(--font-mono); font-size:.58rem; color:var(--gray-med); letter-spacing:.15em; white-space:nowrap; flex-shrink:0; }
+    .toolbar-divider { width:1px; height:22px; background:var(--border-dim); flex-shrink:0; }
+    .tb-btn {
+      font-family:var(--font-mono); font-size:.62rem; padding:.28rem .7rem;
+      border:1px solid var(--border-dim); background:transparent; color:var(--gray-hi);
+      cursor:pointer; border-radius:2px; transition:all .15s ease; white-space:nowrap;
+      letter-spacing:.08em; flex-shrink:0;
+    }
+    .tb-btn:hover { border-color:var(--gray-hi); color:var(--white); }
+    .tb-btn.amber { background:var(--amber); border-color:var(--amber); color:var(--bg-void); }
+    .tb-btn.amber:hover { box-shadow:0 0 12px rgba(245,166,35,.4); }
+    .tb-btn.danger { border-color:var(--red-dim); color:var(--red); }
+    .tb-btn.danger:hover { background:var(--red-dim); }
+
+    /* Preset chips */
+    .preset-chips { display:flex; gap:4px; align-items:center; }
+    .preset-chip {
+      font-family:var(--font-mono); font-size:.6rem; padding:.22rem .6rem;
+      border:1px solid var(--border-dim); background:transparent; color:var(--gray-hi);
+      cursor:pointer; border-radius:2px; transition:all .12s ease; white-space:nowrap;
+      display:flex; align-items:center; gap:.35rem;
+    }
+    .preset-chip:hover { border-color:var(--amber); color:var(--amber); }
+    .preset-chip.active { background:var(--amber); border-color:var(--amber); color:var(--bg-void); }
+    .preset-chip-del {
+      opacity:.5; line-height:1; padding:0 1px; cursor:pointer;
+      color:inherit; background:none; border:none; font-size:.75rem;
+    }
+    .preset-chip-del:hover { opacity:1; }
+
+    /* BPM */
+    .bpm-display { font-family:var(--font-mono); font-size:.72rem; color:var(--amber); background:var(--bg-surface); border:1px solid var(--border-dim); padding:.22rem .55rem; min-width:60px; text-align:center; }
+    .bpm-tap { font-family:var(--font-mono); font-size:.58rem; padding:.22rem .55rem; background:var(--bg-surface); border:1px solid var(--border-dim); color:var(--gray-hi); cursor:pointer; transition:all .1s ease; }
+    .bpm-tap:active { background:var(--amber-dim); border-color:var(--amber); color:var(--amber); }
+
+    /* ── VISUALIZER ── */
+    .visualizer-bar { height:72px; background:var(--bg-deep); border-bottom:1px solid var(--border-dim); display:flex; align-items:stretch; overflow:hidden; flex-shrink:0; }
+    .visualizer-bar canvas { flex:1; display:block; }
+    .vu-meters { display:flex; gap:3px; padding:7px; background:var(--bg-rack); border-left:1px solid var(--border-dim); }
+    .vu-channel { display:flex; flex-direction:column; gap:2px; width:11px; }
+    .vu-segment { flex:1; border-radius:1px; transition:background .05s; }
+
+    /* ── BODY: BUILDER SIDEBAR + BOARD ── */
+    .body-wrap { flex:1; display:flex; overflow:hidden; }
+
+    /* ── PEDAL BUILDER SIDEBAR ── */
+    .builder {
+      width:220px; flex-shrink:0; background:var(--bg-rack); border-right:1px solid var(--border-dim);
+      display:flex; flex-direction:column; overflow:hidden;
+    }
+    .builder-header {
+      padding:.65rem 1rem; border-bottom:1px solid var(--border-dim);
+      font-family:var(--font-display); font-size:.72rem; font-weight:600;
+      letter-spacing:.15em; color:var(--amber); text-transform:uppercase;
+      display:flex; align-items:center; justify-content:space-between; flex-shrink:0;
+    }
+    .builder-header span { font-family:var(--font-mono); font-size:.55rem; color:var(--gray-med); letter-spacing:.1em; font-weight:400; }
+    .builder-list { flex:1; overflow-y:auto; padding:.5rem; display:flex; flex-direction:column; gap:.35rem; }
+    .builder-list::-webkit-scrollbar { width:4px; }
+    .builder-list::-webkit-scrollbar-thumb { background:var(--border-med); border-radius:2px; }
+    .builder-item {
+      display:flex; align-items:center; gap:.5rem; padding:.45rem .6rem;
+      border:1px solid var(--border-dim); border-radius:3px; cursor:pointer;
+      background:var(--bg-pedal); transition:all .12s ease; user-select:none;
+    }
+    .builder-item:hover { border-color:var(--amber); background:var(--bg-surface); }
+    .builder-item-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+    .builder-item-name { font-family:var(--font-mono); font-size:.62rem; color:var(--gray-hi); letter-spacing:.06em; flex:1; }
+    .builder-item-add { font-size:.9rem; color:var(--gray-med); transition:color .12s; }
+    .builder-item:hover .builder-item-add { color:var(--amber); }
+
+    /* ── PEDALBOARD SCROLL AREA ── */
+    .board-wrap { flex:1; overflow:auto; padding:1.5rem; display:flex; flex-direction:column; gap:0; }
+    .board-wrap::-webkit-scrollbar { height:5px; width:5px; }
+    .board-wrap::-webkit-scrollbar-thumb { background:var(--border-med); border-radius:3px; }
+
+    .pedalboard {
+      display:flex; flex-wrap:wrap; gap:1.2rem; align-items:flex-end;
+      min-height:200px; padding-bottom:1rem; position:relative;
+    }
+
+    /* Drop zone indicator */
+    .drop-zone {
+      width:200px; min-height:320px; border:2px dashed var(--amber-dim);
+      border-radius:4px; display:flex; align-items:center; justify-content:center;
+      font-family:var(--font-mono); font-size:.6rem; color:var(--amber-dim);
+      letter-spacing:.1em; transition:all .15s ease; flex-shrink:0;
+    }
+    .drop-zone.over { border-color:var(--amber); color:var(--amber); background:rgba(245,166,35,.04); }
+
+    /* Empty state */
+    .board-empty {
+      display:flex; flex-direction:column; align-items:center; justify-content:center;
+      gap:1rem; padding:3rem; color:var(--gray-med); font-family:var(--font-mono);
+      font-size:.7rem; letter-spacing:.1em; text-align:center; width:100%;
+    }
+    .board-empty-icon { font-size:2.5rem; opacity:.3; }
+
+    /* ── PEDAL BASE ── */
+    .pedal {
+      --pedal-accent: var(--amber);
+      position:relative; width:200px; min-height:320px; background:var(--bg-pedal);
+      border:1px solid var(--border-dim); border-radius:4px; box-shadow:var(--pedal-shadow);
+      display:flex; flex-direction:column; align-items:center; padding:0 0 14px;
+      transition:box-shadow .2s ease, transform .2s ease, opacity .2s ease;
+      animation:pedalIn .35s ease backwards; flex-shrink:0;
+    }
+    @keyframes pedalIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+    .pedal:hover { box-shadow:var(--pedal-shadow),0 0 0 1px var(--border-med); }
+    .pedal.dragging { opacity:.4; transform:scale(.97); }
+    .pedal.drag-over { box-shadow:var(--pedal-shadow),0 0 0 2px var(--amber); }
+
+    /* Top accent stripe */
+    .pedal::before {
+      content:''; display:block; width:100%; height:4px;
+      background:var(--pedal-accent); border-radius:4px 4px 0 0; flex-shrink:0;
+    }
+
+    /* Pedal controls header with drag handle + remove */
+    .pedal-controls-bar {
+      display:flex; align-items:center; justify-content:space-between;
+      width:100%; padding:4px 8px 0; gap:4px;
+    }
+    .pedal-drag-handle {
+      cursor:grab; color:var(--gray-lo); font-size:1rem; line-height:1;
+      padding:2px 4px; transition:color .12s; flex:1;
+    }
+    .pedal-drag-handle:hover { color:var(--gray-med); }
+    .pedal-drag-handle:active { cursor:grabbing; }
+    .pedal-remove {
+      background:none; border:none; cursor:pointer; color:var(--gray-lo);
+      font-size:.75rem; padding:2px 4px; transition:color .12s; line-height:1;
+    }
+    .pedal-remove:hover { color:var(--red); }
+
+    /* Jack sockets */
+    .pedal__jack { position:absolute; top:10px; left:18px; width:12px; height:12px; border-radius:50%; background:var(--bg-deep); border:2px solid var(--border-med); box-shadow:inset 0 2px 4px rgba(0,0,0,.8); }
+    .pedal__jack+.pedal__jack { left:auto; right:18px; }
+
+    /* Title */
+    .pedal h2 { font-family:var(--font-display); font-size:.72rem; font-weight:600; letter-spacing:.2em; color:var(--pedal-accent); text-transform:uppercase; margin:6px 0 0; }
+    .pedal[data-type]::after { content:attr(data-type); font-family:var(--font-mono); font-size:.52rem; letter-spacing:.15em; color:var(--gray-med); text-transform:uppercase; margin:2px 0 6px; }
+
+    /* ── CONTROLS ── */
+    .pedal__controls { list-style:none; display:flex; flex-wrap:wrap; justify-content:center; gap:6px; padding:10px 10px 0; flex:1; width:100%; }
+    .pedal__controls>* { display:flex; flex-direction:column; align-items:center; gap:3px; flex-basis:calc(50% - 6px); }
+    .pedal__controls label { font-family:var(--font-mono); font-size:.52rem; letter-spacing:.1em; color:var(--gray-med); text-transform:uppercase; }
+    .pedal__controls select { background:var(--bg-raised); border:1px solid var(--border-dim); color:var(--gray-hi); font-family:var(--font-mono); font-size:.62rem; padding:.18rem .35rem; border-radius:2px; cursor:pointer; }
+    .pedal__controls input[type="range"], .pedal__on-off input { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); margin:-1px; }
+
+    /* ── KNOB ── */
+    .knob-wrap { position:relative; width:60px; height:60px; display:flex; align-items:center; justify-content:center; }
+    .pedal__knob {
+      width:48px; height:48px; border-radius:50%;
+      background:radial-gradient(circle at 35% 30%,#3a3f52,var(--knob-body));
+      border:2px solid var(--border-med); position:relative; cursor:grab;
+      transition:border-color .15s ease;
+      box-shadow:0 4px 12px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.05),inset 0 -2px 4px rgba(0,0,0,.4);
+      transform:rotate(calc(var(--percentage,0)*1deg));
+    }
+    .pedal__knob:hover { border-color:var(--pedal-accent); }
+    .pedal__knob:active { cursor:grabbing; }
+    .pedal__knob::after {
+      content:''; position:absolute; width:3px; height:36%; left:50%; top:9%;
+      margin-left:-1.5px; background:linear-gradient(var(--pedal-accent),rgba(245,166,35,.3));
+      border-radius:2px; transform-origin:50% 100%; transform:rotate(-150deg);
+    }
+
+    /* ── ON/OFF ── */
+    .pedal__on-off { display:flex; flex-direction:column; align-items:center; gap:5px; padding-bottom:3px; }
+    .pedal__led { width:9px; height:9px; border-radius:50%; background:var(--gray-lo); border:1px solid rgba(0,0,0,.4); transition:all .15s ease; }
+    .pedal__on-off input:checked~.pedal__led, .pedal__led[data-state="recording"] { background:var(--red); box-shadow:0 0 8px var(--red),0 0 16px rgba(255,71,87,.4); }
+    .pedal__led[data-state="playing"] { background:var(--green); box-shadow:0 0 8px var(--green); }
+    .pedal__led[data-state="overdubbing"] { background:var(--amber); box-shadow:0 0 8px var(--amber); }
+    .pedal__button {
+      width:48px; height:48px; border-radius:50%;
+      background:radial-gradient(circle at 40% 30%,#3a3f52,#1a1d26); border:3px solid var(--border-med);
+      box-shadow:0 6px 16px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.05),inset 0 -3px 6px rgba(0,0,0,.5);
+      cursor:pointer; position:relative; overflow:hidden; transition:all .1s ease;
+      display:block; white-space:nowrap; text-indent:200%;
+    }
+    .pedal__button::after { content:''; position:absolute; inset:4px; border-radius:50%; border:1px solid rgba(255,255,255,.04); }
+    .pedal__button:active { transform:translateY(2px); box-shadow:0 2px 8px rgba(0,0,0,.7),inset 0 2px 4px rgba(0,0,0,.5); }
+    .pedal__button[data-label][aria-label] { text-indent:0; white-space:normal; overflow:visible; font-family:var(--font-mono); font-size:.52rem; color:var(--gray-hi); }
+    .pedal-toggle-label { font-family:var(--font-mono); font-size:.52rem; color:var(--gray-med); cursor:pointer; display:flex; align-items:center; gap:5px; letter-spacing:.08em; }
+    .pedal-toggle-label::before { content:''; width:13px; height:13px; border-radius:50%; background:var(--bg-raised); border:1px solid var(--border-med); flex-shrink:0; transition:all .15s ease; }
+    :checked+.pedal-toggle-label::before { background:var(--red); border-color:var(--red); box-shadow:0 0 6px var(--red); }
+
+    /* ── PEDAL COLORS ── */
+    .pedal--wah               { --pedal-accent:#f5a623; }
+    .pedal--compressor        { --pedal-accent:#2dd4bf; }
+    .pedal--overdrive         { --pedal-accent:#ff6b81; }
+    .pedal--boost             { --pedal-accent:#ffd32a; }
+    .pedal--harmonic-tremolo  { --pedal-accent:#cd84f1; }
+    .pedal--chorus            { --pedal-accent:#67e8f9; }
+    .pedal--delay             { --pedal-accent:#a3e635; }
+    .pedal--multihead-delay   { --pedal-accent:#818cf8; width:clamp(500px,90vw,700px); }
+    .pedal--tremolo           { --pedal-accent:#f97316; }
+    .pedal--reverb            { --pedal-accent:#e879f9; }
+    .pedal--looper            { --pedal-accent:#34d399; }
+    .pedal--multihead-delay .pedal__controls { flex-direction:column; gap:10px; align-items:stretch; }
+
+    /* ── MULTI-HEAD DELAY ── */
+    .delay-head { display:flex; gap:5px; }
+    .sub-pedal { flex:1; background:var(--bg-surface); border:1px solid var(--border-dim); border-radius:3px; padding:18px 6px 6px; position:relative; display:flex; flex-wrap:wrap; justify-content:center; gap:5px; }
+    .sub-pedal::before { content:attr(data-type); position:absolute; top:3px; left:50%; transform:translateX(-50%); font-family:var(--font-mono); font-size:.48rem; letter-spacing:.15em; color:var(--gray-med); text-transform:uppercase; white-space:nowrap; }
+    .sub-pedal>* { flex-basis:calc(50% - 5px); }
+    .sub-pedal .pedal__knob { width:36px; height:36px; }
+    .sub-pedal-delay  { border-top:2px solid #4f6fad; }
+    .sub-pedal-chorus { border-top:2px solid #39c0a0; }
+    .sub-pedal-eq     { border-top:2px solid #8a8fa0; }
+    .sub-pedal-mix    { border-top:2px solid #b07030; }
+
+    /* ── LOOPER CASSETTE ── */
+    .cassette { order:-1; width:calc(100% - 20px); height:40px; background:var(--bg-surface); border:1px solid var(--border-dim); border-radius:20px; margin:6px 10px 0; position:relative; overflow:hidden; }
+    .cassette__window { position:absolute; left:50%; top:3px; transform:translateX(-50%); width:54px; height:34px; background:var(--bg-deep); border-radius:3px; overflow:hidden; }
+    .cassette__window::before,.cassette__window::after { content:''; position:absolute; width:56px; height:56px; top:50%; left:-38px; margin-top:-28px; background:var(--bg-raised); border-radius:50%; animation:spin 2s linear infinite; }
+    .cassette__window::after { left:auto; right:-38px; animation-duration:3.6s; }
+    .cassette__head { position:absolute; top:2px; left:3px; width:36px; height:36px; background:var(--bg-raised); border-radius:50%; border:1px solid var(--border-dim); animation:spin 2s linear infinite; }
+    .cassette__head+.cassette__head { left:auto; right:3px; animation-duration:3.6s; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    .pedal__double-button { display:flex; gap:7px; }
+
+    /* ── MODAL ── */
+    .modal-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.7); z-index:500; display:flex; align-items:center; justify-content:center; backdrop-filter:blur(4px); }
+    .modal-backdrop.hidden { display:none; }
+    .modal {
+      background:var(--bg-rack); border:1px solid var(--border-med); border-radius:4px;
+      padding:1.5rem; width:380px; max-width:90vw;
+      box-shadow:0 24px 80px rgba(0,0,0,.8);
+    }
+    .modal-title { font-family:var(--font-display); font-size:.9rem; font-weight:600; letter-spacing:.15em; color:var(--amber); text-transform:uppercase; margin-bottom:1rem; }
+    .modal-input {
+      width:100%; background:var(--bg-surface); border:1px solid var(--border-dim); color:var(--white);
+      font-family:var(--font-mono); font-size:.8rem; padding:.55rem .75rem; border-radius:2px; outline:none;
+      transition:border-color .15s;
+    }
+    .modal-input:focus { border-color:var(--amber); }
+    .modal-actions { display:flex; gap:.5rem; margin-top:1rem; justify-content:flex-end; }
+
+    /* ── ERROR / TOAST ── */
+    .toast { position:fixed; bottom:1.5rem; left:50%; transform:translateX(-50%); background:rgba(255,71,87,.1); border:1px solid var(--red); color:var(--red); padding:.6rem 1.2rem; font-family:var(--font-mono); font-size:.7rem; letter-spacing:.08em; border-radius:3px; z-index:600; }
+    .toast.success { background:rgba(46,204,113,.1); border-color:var(--green); color:var(--green); }
+
+    /* ── FOOTER ── */
+    .rack-footer { background:var(--bg-deep); border-top:1px solid var(--border-dim); padding:0 1.5rem; height:32px; display:flex; align-items:center; justify-content:space-between; flex-shrink:0; }
+    .footer-text { font-family:var(--font-mono); font-size:.55rem; color:var(--gray-med); letter-spacing:.1em; }
+    .footer-text a { color:var(--amber); text-decoration:none; }
+  </style>
+</head>
+<body>
+
+<!-- ── SPLASH ── -->
+<div class="splash" id="splash">
+  <div class="splash-logo">STOMPBOX</div>
+  <div class="splash-tagline">JAVASCRIPT PEDALBOARD // WEB AUDIO ENGINE</div>
+  <div class="splash-buttons">
+    <button class="splash-btn splash-btn--live" id="btn-live">⏺ PLAY LIVE</button>
+    <button class="splash-btn splash-btn--clip" id="btn-clip">▶ AUDIO CLIP</button>
+  </div>
+  <div class="splash-links">
+    <a href="https://www.youtube.com/watch?v=OJVmZ7hbVPQ" target="_blank">VIDEO DEMO</a>
+    <a href="https://github.com/trys/pedalboard" target="_blank">GITHUB</a>
+    <a href="http://trysmudford.com/blog/pedalboard/" target="_blank">BLOG POST</a>
+    <a href="http://trysmudford.com/" target="_blank">BY TRYS MUDFORD</a>
+  </div>
+</div>
+
+<!-- ── APP ── -->
+<div class="app" id="app">
+
+  <!-- HEADER -->
+  <header class="rack-header">
+    <div class="rack-brand">
+      <span class="rack-brand-name">STOMPBOX</span>
+      <span class="rack-brand-sub">PRO AUDIO // WEB AUDIO ENGINE</span>
+    </div>
+    <div class="rack-status">
+      <div class="status-item"><div class="status-led" id="led-audio"></div><span id="status-text">STANDBY</span></div>
+      <div class="status-item"><div class="status-led" id="led-signal"></div><span id="signal-text">NO SIGNAL</span></div>
+      <div class="status-item" id="midi-status" style="display:none"><div class="status-led active"></div><span>MIDI</span></div>
+    </div>
+  </header>
+
+  <!-- TOOLBAR -->
+  <div class="toolbar">
+    <span class="toolbar-label">PRESETS</span>
+    <div class="preset-chips" id="preset-chips"></div>
+    <button class="tb-btn amber" id="save-preset-btn">+ SAVE</button>
+    <div class="toolbar-divider"></div>
+    <span class="toolbar-label">TAP BPM</span>
+    <button class="bpm-tap" id="tap-btn">TAP</button>
+    <div class="bpm-display" id="bpm-display">— BPM</div>
+    <div class="toolbar-divider"></div>
+    <button class="tb-btn" id="clear-board-btn">✕ CLEAR BOARD</button>
+  </div>
+
+  <!-- VISUALIZER -->
+  <div class="visualizer-bar">
+    <canvas id="scope"></canvas>
+    <div class="vu-meters">
+      <div class="vu-channel" id="vu-l"></div>
+      <div class="vu-channel" id="vu-r"></div>
+    </div>
+  </div>
+
+  <!-- BODY -->
+  <div class="body-wrap">
+
+    <!-- BUILDER SIDEBAR -->
+    <aside class="builder">
+      <div class="builder-header">
+        PEDAL LIBRARY
+        <span>CLICK TO ADD</span>
+      </div>
+      <div class="builder-list" id="builder-list"></div>
+    </aside>
+
+    <!-- BOARD -->
+    <div class="board-wrap">
+      <div class="pedalboard" id="pedalboard">
+        <div class="board-empty" id="board-empty">
+          <div class="board-empty-icon">🎸</div>
+          <div>CLICK A PEDAL TO ADD IT TO YOUR BOARD</div>
+          <div style="color:var(--gray-lo)">OR LOAD A PRESET ABOVE</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <footer class="rack-footer">
+    <span class="footer-text">STOMPBOX // Enhanced by Claude // Original by <a href="http://trysmudford.com/" target="_blank">TRYS MUDFORD</a></span>
+    <span class="footer-text">WEB AUDIO API // 44100 HZ // STEREO</span>
+  </footer>
+
+</div>
+
+<!-- SAVE PRESET MODAL -->
+<div class="modal-backdrop hidden" id="save-modal">
+  <div class="modal">
+    <div class="modal-title">Save Preset</div>
+    <input class="modal-input" id="preset-name-input" type="text" placeholder="e.g. MY SETUP" maxlength="32" />
+    <div class="modal-actions">
+      <button class="tb-btn" id="modal-cancel">CANCEL</button>
+      <button class="tb-btn amber" id="modal-confirm">SAVE</button>
+    </div>
+  </div>
+</div>
+
+<audio id="audio-clip" src="assets/guitar.mp3" loop></audio>
+
+<script type="module">
+/* ================================================================
+   UTILITIES
+================================================================ */
+const lerp    = (x,y,a) => x*(1-a)+y*a;
+const invlerp = (a,b,v) => clamp((v-a)/(b-a));
+const clamp   = (v,mn=0,mx=1) => Math.min(mx,Math.max(mn,v));
+
+/* ================================================================
+   GLOBAL STATE
+================================================================ */
+window.ctx    = null;
+window.buffer = null;
+window.$pedalboard = document.getElementById('pedalboard');
+
+let source       = null;   // AudioNode — the master input
+let chainTail    = null;   // current last node in chain (before analysers/destination)
+let analyser     = null;
+let analyserL    = null;
+let analyserR    = null;
+let audioStarted = false;
+
+// Live chain: [{id, fn, node_out, pedal_el, knobState, activeState}]
+let pedalChain = [];
+let pedalCounter = 0;
+
+const tapTimes = [];
+
+/* ================================================================
+   PEDAL REGISTRY — every available pedal type
+================================================================ */
+const PEDAL_REGISTRY = {
+  wah:              { label:'Wah',              fn: wahPedal,             color:'#f5a623' },
+  compressor:       { label:'Compressor',        fn: compressorPedal,      color:'#2dd4bf' },
+  overdrive:        { label:'Overdrive',          fn: overdrivePedal,       color:'#ff6b81' },
+  boost:            { label:'Boost',              fn: boostPedal,           color:'#ffd32a' },
+  'harmonic-tremolo':{ label:'Harmonic Tremolo',  fn: harmonicTremoloPedal, color:'#cd84f1' },
+  chorus:           { label:'Chorus',             fn: chorusPedal,          color:'#67e8f9' },
+  delay:            { label:'Delay',              fn: delayPedal,           color:'#a3e635' },
+  'multihead-delay':{ label:'Multihead Delay',    fn: multiHeadDelay,       color:'#818cf8' },
+  tremolo:          { label:'Tremolo',             fn: tremoloPedal,         color:'#f97316' },
+  reverb:           { label:'Reverb',             fn: reverbPedal,          color:'#e879f9' },
+  looper:           { label:'Looper',             fn: loopPedal,            color:'#34d399' },
+};
+
+/* ================================================================
+   PRESET STORAGE
+================================================================ */
+const STORAGE_KEY = 'stompbox_presets';
+
+function loadPresetsFromStorage() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); }
+  catch { return {}; }
+}
+
+function savePresetsToStorage(presets) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(presets));
+}
+
+function captureCurrentState() {
+  return pedalChain.map(entry => ({
+    type:   entry.type,
+    active: entry.activeState,
+    knobs:  { ...entry.knobState },
+    selects:{ ...entry.selectState },
+  }));
+}
+
+function renderPresetChips() {
+  const presets = loadPresetsFromStorage();
+  const container = document.getElementById('preset-chips');
+  container.innerHTML = '';
+  Object.keys(presets).forEach(name => {
+    const chip = document.createElement('button');
+    chip.className = 'preset-chip';
+    chip.dataset.name = name;
+
+    const label = document.createElement('span');
+    label.textContent = name;
+    chip.appendChild(label);
+
+    const del = document.createElement('button');
+    del.className = 'preset-chip-del';
+    del.title = 'Delete preset';
+    del.textContent = '✕';
+    del.onclick = e => { e.stopPropagation(); deletePreset(name); };
+    chip.appendChild(del);
+
+    chip.onclick = () => loadPreset(name);
+    container.appendChild(chip);
+  });
+}
+
+function savePreset(name) {
+  if (!name.trim()) return;
+  name = name.trim().toUpperCase();
+  const presets = loadPresetsFromStorage();
+  presets[name] = captureCurrentState();
+  savePresetsToStorage(presets);
+  renderPresetChips();
+  setActivePresetChip(name);
+  showToast(`Preset "${name}" saved`, 'success');
+}
+
+function deletePreset(name) {
+  const presets = loadPresetsFromStorage();
+  delete presets[name];
+  savePresetsToStorage(presets);
+  renderPresetChips();
+  showToast(`Preset "${name}" deleted`);
+}
+
+async function loadPreset(name) {
+  if (!audioStarted) { showToast('Start audio first (Play Live or Audio Clip)'); return; }
+  const presets = loadPresetsFromStorage();
+  const state = presets[name];
+  if (!state) return;
+
+  clearBoard();
+
+  for (const entry of state) {
+    const reg = PEDAL_REGISTRY[entry.type];
+    if (!reg) continue;
+    await addPedal(entry.type, { knobs: entry.knobs, active: entry.active, selects: entry.selects });
+  }
+
+  setActivePresetChip(name);
+  showToast(`Preset "${name}" loaded`, 'success');
+}
+
+function setActivePresetChip(name) {
+  document.querySelectorAll('.preset-chip').forEach(c => c.classList.toggle('active', c.dataset.name === name));
+}
+
+/* ================================================================
+   BOARD MANAGEMENT
+================================================================ */
+function clearBoard() {
+  // Disconnect all pedals cleanly
+  pedalChain.forEach(e => { try { e.nodeOut && e.nodeOut.disconnect(); } catch {} });
+  pedalChain = [];
+  document.getElementById('pedalboard').innerHTML = '';
+  updateEmptyState();
+  reconnectChain();
+}
+
+function updateEmptyState() {
+  const board = document.getElementById('pedalboard');
+  const existing = board.querySelector('.board-empty');
+  if (existing) existing.remove();
+  if (pedalChain.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'board-empty'; empty.id = 'board-empty';
+    empty.innerHTML = `<div class="board-empty-icon">🎸</div><div>CLICK A PEDAL TO ADD IT TO YOUR BOARD</div><div style="color:var(--gray-lo)">OR LOAD A PRESET ABOVE</div>`;
+    board.appendChild(empty);
+  }
+}
+
+async function addPedal(type, overrideState = null) {
+  if (!audioStarted) { showToast('Start audio first (Play Live or Audio Clip)'); return; }
+
+  const reg = PEDAL_REGISTRY[type];
+  if (!reg) return;
+
+  const id = ++pedalCounter;
+  const knobState   = overrideState?.knobs   || {};
+  const selectState = overrideState?.selects || {};
+  const activeState = overrideState?.active !== undefined ? overrideState.active : true;
+
+  // Build a temporary dummy source to pass to the pedal fn;
+  // we immediately reconnect the full chain after
+  const entry = { id, type, nodeOut: null, pedal_el: null, knobState, selectState, activeState };
+  pedalChain.push(entry);
+
+  // Render it (pedal fn appends to $pedalboard, returns output node)
+  const nodeOut = reg.fn(source, id, entry, overrideState);
+  entry.nodeOut = nodeOut;
+  entry.pedal_el = $pedalboard.lastElementChild;
+
+  attachPedalControls(entry);
+  reconnectChain();
+  updateEmptyState();
+  setActivePresetChip(null); // dirty the board
+}
+
+function removePedal(id) {
+  const idx = pedalChain.findIndex(e => e.id === id);
+  if (idx === -1) return;
+  const entry = pedalChain[idx];
+  try { entry.nodeOut && entry.nodeOut.disconnect(); } catch {}
+  entry.pedal_el && entry.pedal_el.remove();
+  pedalChain.splice(idx, 1);
+  reconnectChain();
+  updateEmptyState();
+}
+
+function movePedal(fromIdx, toIdx) {
+  if (fromIdx === toIdx) return;
+  const [entry] = pedalChain.splice(fromIdx, 1);
+  pedalChain.splice(toIdx, 0, entry);
+  // Re-order DOM
+  const board = document.getElementById('pedalboard');
+  const children = [...board.querySelectorAll('.pedal')];
+  const el = children[fromIdx];
+  if (!el) return;
+  const ref = children[toIdx] || null;
+  board.insertBefore(el, fromIdx < toIdx ? (ref ? ref.nextSibling : null) : ref);
+  reconnectChain();
+}
+
+function reconnectChain() {
+  if (!source || !audioStarted) return;
+
+  // Disconnect all intermediate nodes
+  pedalChain.forEach(e => { try { e.nodeOut && e.nodeOut.disconnect(); } catch {} });
+
+  // Rewire: source → pedal0.out → pedal1.out → ... → analysers → destination
+  // Since pedals create their own internal nodes, we need to re-signal the bypass toggle
+  // for each pedal based on its activeState. The nodeOut is still valid (internal graph unchanged).
+  // We just need to re-connect the OUTPUT chain sequentially.
+
+  let prev = source;
+  pedalChain.forEach(entry => {
+    // Each pedal's nodeOut already has the internal connection from its own input
+    // We connect prev → entry's internal input by setting up the bypass.
+    // Because bypass nodes are already internally wired, we just need
+    // to connect the chain outputs sequentially.
+    // The first input connection was done at creation time so we only reconnect outputs.
+    entry.nodeOut.connect(prev === source ? ctx.destination : ctx.destination); // dummy; overridden below
+    entry.nodeOut.disconnect();
+  });
+
+  // Correct approach: chain output-to-output (pedal internal graph handles input)
+  // Since each pedal fn wires source→internal→output, and we pass a fresh "input" node each time,
+  // we reconstruct by re-running… but that's expensive. Instead, each pedal exposes a .inputNode.
+  // For the current architecture we reconnect via entry.inputNode → previous output.
+  pedalChain.forEach((entry, i) => {
+    const inp = i === 0 ? source : pedalChain[i-1].nodeOut;
+    // reconnect input if exposed
+    if (entry.inputNode) {
+      try { inp.disconnect(entry.inputNode); } catch {}
+      inp.connect(entry.inputNode);
+    }
+  });
+
+  const last = pedalChain.length > 0 ? pedalChain[pedalChain.length-1].nodeOut : source;
+  try { last.disconnect(); } catch {}
+  if (analyser) last.connect(analyser);
+  if (analyserL && analyserR) {
+    const split = ctx.createChannelSplitter(2);
+    last.connect(split);
+    split.connect(analyserL, 0);
+    split.connect(analyserR, 1);
+  }
+  last.connect(ctx.destination);
+  chainTail = last;
+}
+
+/* ================================================================
+   PER-PEDAL DRAG + REMOVE CONTROLS
+================================================================ */
+function attachPedalControls(entry) {
+  const el = entry.pedal_el;
+  if (!el) return;
+
+  // Inject controls bar at top (after accent stripe)
+  const bar = document.createElement('div');
+  bar.className = 'pedal-controls-bar';
+  bar.innerHTML = `<span class="pedal-drag-handle" title="Drag to reorder">⠿</span><button class="pedal-remove" title="Remove pedal">✕</button>`;
+  el.insertBefore(bar, el.children[1]); // after ::before stripe (which is CSS)
+
+  bar.querySelector('.pedal-remove').onclick = () => removePedal(entry.id);
+
+  // Drag-to-reorder
+  el.draggable = true;
+  el.addEventListener('dragstart', e => {
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(entry.id));
+    setTimeout(() => el.classList.add('dragging'), 0);
+  });
+  el.addEventListener('dragend', () => el.classList.remove('dragging'));
+
+  el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('drag-over'); });
+  el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+  el.addEventListener('drop', e => {
+    e.preventDefault();
+    el.classList.remove('drag-over');
+    const fromId = parseInt(e.dataTransfer.getData('text/plain'));
+    const fromIdx = pedalChain.findIndex(x => x.id === fromId);
+    const toIdx   = pedalChain.findIndex(x => x.id === entry.id);
+    if (fromIdx !== -1 && toIdx !== -1) movePedal(fromIdx, toIdx);
+  });
+
+  // Track knob state
+  el.querySelectorAll('input[type="range"]').forEach(inp => {
+    const name = inp.name;
+    if (overrideKnobValue(entry, name, inp)) {} // apply override
+    inp.addEventListener('input', () => {
+      entry.knobState[name] = parseFloat(inp.value);
+      setActivePresetChip(null);
+    });
+  });
+
+  // Track select state
+  el.querySelectorAll('select').forEach(sel => {
+    const name = sel.name;
+    if (entry.selectState[name] !== undefined) sel.value = entry.selectState[name];
+    sel.addEventListener('change', () => {
+      entry.selectState[name] = sel.value;
+      setActivePresetChip(null);
+    });
+  });
+
+  // Track active checkbox
+  const checkbox = el.querySelector('.pedal__on-off input[type="checkbox"]');
+  if (checkbox) {
+    checkbox.checked = entry.activeState;
+    checkbox.addEventListener('change', () => {
+      entry.activeState = checkbox.checked;
+      setActivePresetChip(null);
+    });
+  }
+}
+
+function overrideKnobValue(entry, name, input) {
+  if (entry.knobState[name] === undefined) return false;
+  input.value = entry.knobState[name];
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}
+
+/* ================================================================
+   BUILDER SIDEBAR
+================================================================ */
+function buildSidebar() {
+  const list = document.getElementById('builder-list');
+  Object.entries(PEDAL_REGISTRY).forEach(([type, info]) => {
+    const item = document.createElement('div');
+    item.className = 'builder-item';
+    item.innerHTML = `
+      <div class="builder-item-dot" style="background:${info.color}"></div>
+      <span class="builder-item-name">${info.label}</span>
+      <span class="builder-item-add">+</span>`;
+    item.onclick = () => addPedal(type);
+    list.appendChild(item);
+  });
+}
+
+/* ================================================================
+   VU METERS
+================================================================ */
+function buildVU(id, n=18) {
+  const col = document.getElementById(id);
+  col.innerHTML='';
+  for(let i=0;i<n;i++){ const s=document.createElement('div'); s.className='vu-segment'; s.style.background='var(--bg-raised)'; col.appendChild(s); }
+}
+buildVU('vu-l'); buildVU('vu-r');
+function updateVU(el, level) {
+  const segs=el.children, n=segs.length;
+  for(let i=0;i<n;i++){
+    const thresh=(n-1-i)/n, on=level>=thresh;
+    segs[i].style.background = on ? (i<2?'#ff4757':i<5?'#f5a623':'#2ecc71') : 'var(--bg-raised)';
+  }
+}
+
+/* ================================================================
+   OSCILLOSCOPE
+================================================================ */
+const scopeCanvas = document.getElementById('scope');
+const scopeCtx2d  = scopeCanvas.getContext('2d');
+function resizeScope() { scopeCanvas.width=scopeCanvas.clientWidth*devicePixelRatio; scopeCanvas.height=scopeCanvas.clientHeight*devicePixelRatio; }
+resizeScope(); window.addEventListener('resize', resizeScope);
+
+function drawScope() {
+  requestAnimationFrame(drawScope);
+  if (!analyser) return;
+  const W=scopeCanvas.width, H=scopeCanvas.height;
+  const buf=new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteTimeDomainData(buf);
+  scopeCtx2d.fillStyle='#111318'; scopeCtx2d.fillRect(0,0,W,H);
+  scopeCtx2d.strokeStyle='rgba(255,255,255,0.04)'; scopeCtx2d.lineWidth=1;
+  for(let x=0;x<W;x+=W/8){scopeCtx2d.beginPath();scopeCtx2d.moveTo(x,0);scopeCtx2d.lineTo(x,H);scopeCtx2d.stroke();}
+  scopeCtx2d.beginPath();scopeCtx2d.moveTo(0,H/2);scopeCtx2d.lineTo(W,H/2);scopeCtx2d.stroke();
+  scopeCtx2d.lineWidth=1.5*devicePixelRatio; scopeCtx2d.strokeStyle='#f5a623';
+  scopeCtx2d.shadowColor='#f5a623'; scopeCtx2d.shadowBlur=8;
+  scopeCtx2d.beginPath();
+  const sw=W/buf.length;
+  for(let i=0;i<buf.length;i++){const v=buf[i]/128, y=(v/2)*H; i===0?scopeCtx2d.moveTo(0,y):scopeCtx2d.lineTo(i*sw,y);}
+  scopeCtx2d.stroke(); scopeCtx2d.shadowBlur=0;
+  if(analyserL&&analyserR){
+    const fdL=new Uint8Array(analyserL.frequencyBinCount), fdR=new Uint8Array(analyserR.frequencyBinCount);
+    analyserL.getByteFrequencyData(fdL); analyserR.getByteFrequencyData(fdR);
+    const rL=Math.sqrt(fdL.reduce((a,v)=>a+v*v,0)/fdL.length), rR=Math.sqrt(fdR.reduce((a,v)=>a+v*v,0)/fdR.length);
+    updateVU(document.getElementById('vu-l'),rL/255); updateVU(document.getElementById('vu-r'),rR/255);
+    const avg=(rL+rR)/2;
+    const led=document.getElementById('led-signal'), txt=document.getElementById('signal-text');
+    if(avg>50){led.classList.add('active');led.classList.toggle('clipping',avg>220);txt.textContent=avg>220?'CLIPPING':'SIGNAL';}
+    else{led.classList.remove('active','clipping');txt.textContent='NO SIGNAL';}
+  }
+}
+drawScope();
+
+/* ================================================================
+   TAP BPM
+================================================================ */
+window.tapBPM = function() {
+  const now=Date.now(); tapTimes.push(now); if(tapTimes.length>8)tapTimes.shift();
+  if(tapTimes.length<2){document.getElementById('bpm-display').textContent='...';return;}
+  const intervals=[]; for(let i=1;i<tapTimes.length;i++)intervals.push(tapTimes[i]-tapTimes[i-1]);
+  const bpm=Math.round(60000/(intervals.reduce((a,v)=>a+v,0)/intervals.length));
+  document.getElementById('bpm-display').textContent=bpm+' BPM';
+  const btn=document.getElementById('tap-btn');
+  btn.style.background='var(--amber)'; btn.style.color='var(--bg-void)';
+  setTimeout(()=>{btn.style.background='';btn.style.color='';},120);
+};
+
+/* ================================================================
+   TOAST
+================================================================ */
+function showToast(msg, type='error') {
+  const t=document.createElement('div'); t.className='toast'+(type==='success'?' success':'');
+  t.textContent=msg; document.body.appendChild(t);
+  setTimeout(()=>t.remove(),2800);
+}
+
+/* ================================================================
+   DOM HELPERS (original pattern, enhanced with state tracking)
+================================================================ */
+function setKnob(knob,min,max,value){
+  const dec=invlerp(min,max,value); knob.style.setProperty('--percentage',lerp(0,300,dec));
+}
+function updatePot(pot,key){ return ev=>{ if(key)pot[key]=ev.target.value; else pot.value=ev.target.value; }; }
+
+function createToggle({pedal,name,label,active=true,onInput,subPedal}){
+  const uid=Math.random().toString(36).substr(2,9), w=document.createElement('li');
+  w.innerHTML=`<input id="t_${uid}" name="${name}" type="checkbox" ${active?'checked':''}/>
+    <label class="pedal-toggle-label" for="t_${uid}">${label}</label>`;
+  if(onInput)w.querySelector('input').addEventListener('change',onInput);
+  (subPedal||pedal.querySelector('.pedal__controls')).appendChild(w); return w;
+}
+
+function createSwitch({pedal,name,label,value=0,onInput,options=[],subPedal}){
+  const uid=Math.random().toString(36).substr(2,9), w=document.createElement('li');
+  w.innerHTML=`<label for="s_${uid}">${label}</label>
+    <select id="s_${uid}" name="${name}">${options.map(({label:l,value:v})=>`<option value="${v}"${value===v?' selected':''}>${l}</option>`).join('')}</select>`;
+  if(onInput)w.querySelector('select').addEventListener('change',onInput);
+  (subPedal||pedal.querySelector('.pedal__controls')).appendChild(w); return w;
+}
+
+function createPedal({name,label,toggle,active,index=0}){
+  const id=name.replace(/\s/g,'-'), p=document.createElement('div');
+  p.style.animationDelay=`${index*0.05}s`;
+  p.innerHTML=`<ul class="pedal__controls"></ul>
+    <div class="pedal__on-off">
+      <input id="${id}_${index}_active" type="checkbox" ${active?'checked':''}/>
+      <output class="pedal__led"></o>
+      <label for="${id}_${index}_active" class="pedal__button">Enable/Disable</label>
+    </div>
+    <h2>${label}</h2>
+    <span class="pedal__jack"></span><span class="pedal__jack"></span>`;
+  p.querySelector('[type="checkbox"]').addEventListener('change',()=>toggle());
+  window.addEventListener('MIDI',({detail})=>{ if(detail===index){const inp=p.querySelector('[type="checkbox"]');inp.checked=!inp.checked;toggle();} });
+  p.classList.add('pedal',`pedal--${id}`); p.dataset.type=name; return p;
+}
+
+function toggleOnOff(dry,wet){
+  return on=>{ const a=on===undefined?!!dry.gain.value:on; wet.gain.value=a?1:0; dry.gain.value=a?0:1; };
+}
+function createInputSwitch(inp,out,active=false){
+  const dry=ctx.createGain(), wet=ctx.createGain(), o=ctx.createGain();
+  const toggle=toggleOnOff(dry,wet); toggle(active);
+  inp.connect(dry); out.connect(wet); dry.connect(o); wet.connect(o);
+  return [o,toggle];
+}
+function createInputSwitchWithTails(inp,active=false){
+  const dry=ctx.createGain(), fxSend=ctx.createGain(), fxReturn=ctx.createGain(), sum=ctx.createGain();
+  const toggle=toggleOnOff(dry,fxSend); toggle(active);
+  inp.connect(dry); inp.connect(fxSend); dry.connect(sum); fxReturn.connect(sum);
+  return [fxSend,fxReturn,sum,toggle];
+}
+
+function createRotaryKnob({pedal,name,label,min=0,max=1,step=0.01,value=0,onInput,subPedal}){
+  const uid=Math.random().toString(36).substr(2,9), w=document.createElement('li');
+  w.innerHTML=`<label for="k_${uid}">${label}</label>
+    <div class="knob-wrap">
+      <input type="range" id="k_${uid}" name="${name}" min="${min}" max="${max}" value="${value}" step="${step}"/>
+      <button type="button" class="pedal__knob" style="--percentage:10" aria-hidden="true"></button>
+    </div>`;
+  const knob=w.querySelector('button'), input=w.querySelector('input');
+  if(onInput){
+    setKnob(knob,min,max,value);
+    input.addEventListener('input',ev=>{onInput(ev);setKnob(knob,min,max,ev.target.value);});
+    let engaged=false, prevY=null;
+    knob.addEventListener('mousedown',e=>{engaged=true;prevY=e.clientY;e.preventDefault();});
+    knob.addEventListener('touchstart',e=>{engaged=true;prevY=e.touches[0].clientY;e.preventDefault();},{passive:false});
+    window.addEventListener('mouseup',()=>engaged=false);
+    window.addEventListener('touchend',()=>engaged=false);
+    window.addEventListener('mousemove',e=>{
+      if(!engaged)return; const dy=prevY-e.clientY; if(!dy)return; prevY=e.clientY;
+      let d=min<0?min/-50:max/50; d=d<step?step:d;
+      input.value=Number(input.value)+d*(dy>0?1:-1);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    window.addEventListener('touchmove',e=>{
+      if(!engaged)return; const Y=e.touches[0].clientY, dy=prevY-Y; if(!dy)return; prevY=Y;
+      let d=min<0?min/-50:max/50; d=d<step?step:d;
+      input.value=Number(input.value)+d*(dy>0?1:-1);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+  }
+  (subPedal||pedal.querySelector('.pedal__controls')).appendChild(w); return knob;
+}
+
+/* ================================================================
+   PEDAL IMPLEMENTATIONS
+   Each fn receives (input, index, entry, overrideState)
+   entry.inputNode must be set so reconnectChain can rewire
+================================================================ */
+
+function wahPedal(input, index, entry) {
+  const def={frequency:1000,q:1000,boost:1.5,active:false,filterMin:100,filterMax:1500};
+  const sum=ctx.createGain(),boost=ctx.createGain(),filter=ctx.createBiquadFilter();
+  const [output,toggle]=createInputSwitch(input,sum,def.active);
+  boost.gain.value=def.boost; filter.frequency.value=def.frequency;
+  filter.type='bandpass'; filter.Q.value=def.q; filter.gain.value=-40;
+  input.connect(boost); boost.connect(filter); filter.connect(sum);
+  entry.inputNode=input;
+  const pedal=createPedal({name:'wah',label:'.filter()',toggle,active:def.active,index});
+  const $f=createRotaryKnob({pedal,name:'filter',label:'Filter',min:def.filterMin,max:def.filterMax,step:20,onInput:updatePot(filter.frequency),value:def.frequency});
+  window.addEventListener('MIDIEXP',({detail})=>{const v=lerp(def.filterMin,def.filterMax,invlerp(0,127,detail));filter.frequency.value=v;setKnob($f,0,127,detail);});
+  createRotaryKnob({pedal,name:'q',label:'Q',min:.001,max:1000,step:10,onInput:updatePot(filter.Q),value:def.q});
+  createRotaryKnob({pedal,name:'boost',label:'Boost',max:4,onInput:updatePot(boost.gain),value:def.boost});
+  $pedalboard.appendChild(pedal); return output;
+}
+
+function compressorPedal(input, index, entry) {
+  const def={mix:.85,threshold:-30,attack:.1,release:.5,active:true};
+  const sum=ctx.createGain(),mixIn=ctx.createGain(),mixOut=ctx.createGain();
+  const comp=ctx.createDynamicsCompressor();
+  const [output,toggle]=createInputSwitch(input,sum,def.active);
+  comp.threshold.value=def.threshold; comp.attack.value=def.attack; comp.release.value=def.release;
+  mixIn.gain.value=1-def.mix; mixOut.gain.value=def.mix;
+  input.connect(comp); comp.connect(mixOut); mixOut.connect(sum); input.connect(mixIn); mixIn.connect(sum);
+  entry.inputNode=input;
+  const pedal=createPedal({name:'compressor',label:'Smoosh',toggle,active:def.active,index});
+  createRotaryKnob({pedal,name:'mix',label:'Mix',value:def.mix,onInput:e=>{mixIn.gain.value=1-+e.target.value;mixOut.gain.value=+e.target.value;}});
+  createRotaryKnob({pedal,min:-100,max:0,name:'threshold',label:'Threshold',value:def.threshold,onInput:updatePot(comp.threshold)});
+  createRotaryKnob({pedal,name:'attack',label:'Attack',value:def.attack,onInput:updatePot(comp.attack)});
+  createRotaryKnob({pedal,name:'release',label:'Release',value:def.release,onInput:updatePot(comp.release)});
+  $pedalboard.appendChild(pedal); return output;
+}
+
+function overdrivePedal(input, index, entry) {
+  const def={active:false,drive:15,volume:1};
+  const sum=ctx.createGain(),vol=ctx.createGain(),od=ctx.createWaveShaper();
+  const [output,toggle]=createInputSwitch(input,sum,def.active);
+  function makeCurve(k=50){const n=44100,c=new Float32Array(n),d=Math.PI/180;for(let i=0;i<n;i++){const x=(i*2)/n-1;c[i]=((3+k)*x*20*d)/(Math.PI+k*Math.abs(x));}return c;}
+  od.curve=makeCurve(def.drive); od.oversample='4x'; vol.gain.value=1;
+  input.connect(od); od.connect(vol); vol.connect(sum);
+  entry.inputNode=input;
+  const pedal=createPedal({name:'overdrive',label:'Math.pow()',toggle,active:def.active,index});
+  createRotaryKnob({pedal,name:'drive',label:'Drive',value:def.drive,min:0,max:100,onInput:e=>{od.curve=makeCurve(+e.target.value);}});
+  createRotaryKnob({pedal,name:'volume',label:'Volume',value:def.volume,max:3,onInput:updatePot(vol.gain)});
+  $pedalboard.appendChild(pedal); return output;
+}
+
+function boostPedal(input, index, entry) {
+  const def={gain:1.5,active:false};
+  const sum=ctx.createGain(),boost=ctx.createGain();
+  const [output,toggle]=createInputSwitch(input,sum,def.active);
+  boost.gain.value=def.gain; input.connect(boost); boost.connect(sum);
+  entry.inputNode=input;
+  const pedal=createPedal({name:'boost',label:'!important',toggle,active:def.active,index});
+  createRotaryKnob({pedal,name:'boost',label:'Boost',max:3,onInput:updatePot(boost.gain),value:def.gain});
+  $pedalboard.appendChild(pedal); return output;
+}
+
+function harmonicTremoloPedal(input, index, entry) {
+  const def={active:false,speed:3.2,depth:.5};
+  const finalOut=ctx.createGain(); const [output,toggle]=createInputSwitch(input,finalOut,def.active);
+  const pass=ctx.createGain(),sum=ctx.createGain();
+  pass.gain.value=1-def.depth; sum.gain.value=def.depth;
+  const hp=ctx.createBiquadFilter(),hpOut=ctx.createGain(),hpOsc=ctx.createOscillator();
+  hp.type='highpass'; hp.frequency.value=4000; hpOsc.frequency.value=def.speed;
+  const lp=ctx.createBiquadFilter(),lpOut=ctx.createGain(),lpPhase=ctx.createGain(),lpOsc=ctx.createOscillator();
+  lp.frequency.value=800; lp.type='lowpass'; lpPhase.gain.value=-1; lpOsc.frequency.value=def.speed; lpOsc.detune.value=-180;
+  lpOsc.connect(lpOut.gain); lpOsc.start(); hpOsc.connect(hpOut.gain); hpOsc.start();
+  input.connect(pass); pass.connect(finalOut);
+  input.connect(hp); hp.connect(hpOut); hpOut.connect(sum);
+  input.connect(lp); lp.connect(lpPhase); lpPhase.connect(lpOut); lpOut.connect(sum);
+  sum.connect(finalOut);
+  entry.inputNode=input;
+  const pedal=createPedal({name:'harmonic-tremolo',label:'rotate(180deg)',toggle,active:def.active,index});
+  createRotaryKnob({pedal,name:'speed',label:'Speed',max:8,value:def.speed,onInput:e=>{const v=+e.target.value;lpOsc.frequency.value=v;hpOsc.frequency.value=v;}});
+  createRotaryKnob({pedal,name:'depth',label:'Depth',value:def.depth,onInput:e=>{const v=+e.target.value;pass.gain.value=1-v;sum.gain.value=v;}});
+  $pedalboard.appendChild(pedal); return output;
+}
+
+function chorusPedal(input, index, entry) {
+  const def={mix:.3,depth:.001,rate:1.3,active:true};
+  const sum=ctx.createGain(),mixIn=ctx.createGain(),mixOut=ctx.createGain();
+  const [output,toggle]=createInputSwitch(input,sum,def.active);
+  mixIn.gain.value=1-def.mix; mixOut.gain.value=def.mix;
+  const d=ctx.createDelay(),s=ctx.createGain(),lfo=ctx.createOscillator(),lfog=ctx.createGain();
+  lfo.type='sine'; d.delayTime.value=.01; lfog.gain.value=def.depth;
+  lfo.frequency.setValueAtTime(def.rate,ctx.currentTime); lfo.start(0);
+  input.connect(d); d.connect(s); lfo.connect(lfog); lfog.connect(d.delayTime); s.connect(mixOut); mixOut.connect(sum);
+  input.connect(mixIn); mixIn.connect(sum);
+  entry.inputNode=input;
+  const pedal=createPedal({name:'chorus',label:'float',toggle,active:def.active,index});
+  createRotaryKnob({pedal,name:'depth',label:'Depth',min:.0000005,max:.005,step:.0001,onInput:updatePot(lfog.gain),value:def.depth});
+  createRotaryKnob({pedal,name:'rate',label:'Rate',min:0,max:4,step:.1,onInput:updatePot(lfo.frequency),value:def.rate});
+  createRotaryKnob({pedal,name:'mix',label:'Mix',max:.5,value:def.mix,onInput:e=>{mixIn.gain.value=1-+e.target.value;mixOut.gain.value=+e.target.value;}});
+  $pedalboard.appendChild(pedal); return output;
+}
+
+function delayPedal(input, index, entry) {
+  const def={tone:3200,speed:.45,mix:.3,feedback:.4,active:true,maxDelay:1.5};
+  const dg=ctx.createGain(),fb=ctx.createGain(),dly=ctx.createDelay(def.maxDelay),filt=ctx.createBiquadFilter();
+  const [fxSend,fxReturn,output,toggle]=createInputSwitchWithTails(input,def.active);
+  dly.delayTime.value=def.speed; fb.gain.value=def.feedback; dg.gain.value=def.mix; filt.frequency.value=def.tone;
+  fxSend.connect(fxReturn); fxSend.connect(filt); filt.connect(dly); dly.connect(fb); dly.connect(dg); fb.connect(dly); dg.connect(fxReturn);
+  entry.inputNode=input;
+  const pedal=createPedal({name:'delay',label:'setTimeout',toggle,active:def.active,index});
+  createRotaryKnob({pedal,name:'mix',label:'Mix',onInput:updatePot(dg.gain),value:def.mix});
+  createRotaryKnob({pedal,name:'feedback',label:'Feedback',max:.7,onInput:updatePot(fb.gain),value:def.feedback});
+  createRotaryKnob({pedal,name:'speed',label:'Speed',max:def.maxDelay,onInput:updatePot(dly.delayTime),value:def.speed});
+  createRotaryKnob({pedal,name:'tone',label:'Tone',min:200,max:6000,step:200,onInput:updatePot(filt.frequency),value:def.tone});
+  $pedalboard.appendChild(pedal); return output;
+}
+
+function multiHeadDelay(input, index, entry) {
+  const def={lows:-1,highs:1,mix:.3,feedback:.3,active:false,maxDelay:1.5,depth:.0005,rate:.5};
+  const [fxSend,fxReturn,output,toggle]=createInputSwitchWithTails(input,def.active);
+  function createSubPedal(parent,name){const el=document.createElement('li');el.dataset.type=name;el.classList.add('sub-pedal','sub-pedal-'+name.toLowerCase());parent.appendChild(el);return el;}
+  function createDelayHead(send,ret,panVal,delayTime,fbVal){
+    const inp=ctx.createGain(),ds=ctx.createGain(),fb=ctx.createGain();
+    const dly=ctx.createDelay(def.maxDelay),lf=ctx.createBiquadFilter(),hf=ctx.createBiquadFilter();
+    const pan=ctx.createStereoPanner(),cd=ctx.createDelay(),cs=ctx.createGain(),cLFO=ctx.createOscillator(),cLFOG=ctx.createGain();
+    send.connect(inp); inp.connect(dly); dly.connect(cd); cd.connect(cs); cLFO.connect(cLFOG); cLFOG.connect(cd.delayTime);
+    cs.connect(lf); lf.connect(hf); hf.connect(fb); hf.connect(ds); fb.connect(inp); ds.connect(pan); pan.connect(ret);
+    dly.delayTime.value=delayTime; cLFO.type='sine'; cd.delayTime.value=.06; cLFOG.gain.value=.0005;
+    cLFO.frequency.setValueAtTime(.5,ctx.currentTime); cLFO.start(0);
+    lf.frequency.value=500; lf.type='lowshelf'; lf.gain.value=def.lows;
+    hf.frequency.value=1500; hf.type='highshelf'; hf.gain.value=def.highs;
+    fb.gain.value=fbVal; ds.gain.value=def.mix; pan.pan.value=panVal; inp.gain.value=1;
+    const controls=pedal.querySelector('.pedal__controls');
+    const head=document.createElement('li'); head.classList.add('delay-head'); controls.appendChild(head);
+    const spD=createSubPedal(head,'Delay'),spC=createSubPedal(head,'Chorus'),spE=createSubPedal(head,'EQ'),spM=createSubPedal(head,'Mix');
+    createRotaryKnob({pedal,name:'speed',label:'Speed',max:def.maxDelay,onInput:updatePot(dly.delayTime),value:delayTime,subPedal:spD});
+    createRotaryKnob({pedal,name:'feedback',label:'Feedback',max:1,onInput:updatePot(fb.gain),value:fbVal,subPedal:spD});
+    createRotaryKnob({pedal,name:'depth',label:'Depth',min:.0000005,max:.005,step:.0001,onInput:updatePot(cLFOG.gain),value:def.depth,subPedal:spC});
+    const $r=createRotaryKnob({pedal,name:'rate',label:'Rate',min:0,max:4,step:.1,onInput:updatePot(cLFO.frequency),value:def.rate,subPedal:spC});
+    window.addEventListener('MIDIEXP',({detail})=>{cLFO.frequency.value=lerp(0,4,invlerp(0,127,detail));setKnob($r,0,127,detail);});
+    createRotaryKnob({pedal,name:'bass',label:'Bass',min:-4,max:5,step:.25,onInput:updatePot(lf.gain),value:def.lows,subPedal:spE});
+    createRotaryKnob({pedal,name:'treble',label:'Treble',min:-4,max:5,step:.25,onInput:updatePot(hf.gain),value:def.highs,subPedal:spE});
+    createRotaryKnob({pedal,name:'pan',label:'Pan',min:-1,max:1,step:.05,onInput:updatePot(pan.pan),value:panVal,subPedal:spM});
+    createRotaryKnob({pedal,name:'mix',label:'Mix',min:0,max:1,step:.05,onInput:updatePot(ds.gain),value:def.mix,subPedal:spM});
+    createToggle({pedal,name:'active',label:'On',active:true,subPedal:spM,onInput:e=>{inp.gain.value=e.target.checked?1:0;}});
+  }
+  const pedal=createPedal({name:'multihead-delay',label:'setInterval',toggle,active:def.active,index});
+  fxSend.connect(fxReturn);
+  createDelayHead(fxSend,fxReturn,1,.300,.3);
+  createDelayHead(fxSend,fxReturn,-1,.463,.3);
+  createDelayHead(fxSend,fxReturn,.5,.97561,.1);
+  createDelayHead(fxSend,fxReturn,-.5,.4878,.1);
+  entry.inputNode=input;
+  $pedalboard.appendChild(pedal); return output;
+}
+
+function tremoloPedal(input, index, entry) {
+  const def={speed:3,depth:.3,wave:'sine',active:false};
+  const sum=ctx.createGain(),lfo=ctx.createOscillator(),trem=ctx.createGain(),dIn=ctx.createGain(),dOut=ctx.createGain();
+  const [output,toggle]=createInputSwitch(input,sum,def.active);
+  lfo.frequency.value=def.speed; dIn.gain.value=1-def.depth; dOut.gain.value=def.depth;
+  lfo.connect(trem.gain); lfo.start(); input.connect(trem); trem.connect(dOut); dOut.connect(sum); input.connect(dIn); dIn.connect(sum);
+  entry.inputNode=input;
+  const pedal=createPedal({name:'tremolo',label:'<blink />',toggle,active:def.active,index});
+  createRotaryKnob({pedal,name:'speed',label:'Speed',max:6,onInput:updatePot(lfo.frequency),value:def.speed});
+  createRotaryKnob({pedal,name:'depth',label:'Depth',value:def.depth,onInput:e=>{dIn.gain.value=1-+e.target.value;dOut.gain.value=+e.target.value;}});
+  createSwitch({pedal,name:'wave',label:'Wave',value:def.wave,onInput:updatePot(lfo,'type'),options:[{label:'Sine',value:'sine'},{label:'Square',value:'square'},{label:'Sawtooth',value:'sawtooth'},{label:'Triangle',value:'triangle'}]});
+  $pedalboard.appendChild(pedal); return output;
+}
+
+function reverbPedal(input, index, entry) {
+  const def={mix:.35,tone:4000,active:true};
+  const rev=ctx.createConvolver(),tone=ctx.createBiquadFilter(),mixIn=ctx.createGain(),mixOut=ctx.createGain();
+  const [fxSend,fxReturn,output,toggle]=createInputSwitchWithTails(input,def.active);
+  mixIn.gain.value=1-def.mix; mixOut.gain.value=def.mix; tone.frequency.value=def.tone;
+  fxSend.connect(mixIn); mixIn.connect(fxReturn); fxSend.connect(rev); rev.connect(tone); tone.connect(mixOut); mixOut.connect(fxReturn);
+  if(buffer)rev.buffer=buffer;
+  entry.inputNode=input;
+  const pedal=createPedal({name:'reverb',label:'spacer.gif',toggle,active:def.active,index});
+  createRotaryKnob({pedal,name:'mix',label:'Mix',max:1,value:def.mix,onInput:e=>{mixIn.gain.value=1-+e.target.value;mixOut.gain.value=+e.target.value;}});
+  createRotaryKnob({pedal,name:'tone',label:'Tone',min:200,max:6000,step:200,onInput:updatePot(tone.frequency),value:def.tone});
+  $pedalboard.appendChild(pedal); return output;
+}
+
+function loopPedal(input, index, entry) {
+  const def={volume:1};
+  const output=ctx.createGain(),mixIn=ctx.createGain(),vol=ctx.createGain();
+  const streamer=ctx.createMediaStreamDestination();
+  const recorder=new MediaRecorder(streamer.stream);
+  const audio=document.createElement('audio');
+  const STATES={empty:'empty',recording:'recording',prepared:'prepared',idle:'idle',cease:'cease'};
+  let recHead=STATES.empty;
+  recorder.addEventListener('dataavailable',e=>{audio.src=URL.createObjectURL(e.data);if(recHead===STATES.cease){recHead=STATES.idle;led.dataset.state='';return;}audio.play();led.dataset.state='playing';});
+  audio.addEventListener('ended',e=>{if(recorder.state==='recording'){recHead=STATES.idle;recorder.stop();}if(recHead===STATES.cease){recHead=STATES.idle;led.dataset.state='';return;}if(recHead===STATES.prepared){recHead=STATES.recording;recorder.start();}e.target.play();led.dataset.state=recHead===STATES.recording?'overdubbing':'playing';});
+  vol.gain.value=def.volume; input.connect(output); input.connect(mixIn); mixIn.connect(streamer);
+  const audioOut=ctx.createMediaElementSource(audio); audioOut.connect(vol); audioOut.connect(mixIn); vol.connect(output);
+  entry.inputNode=input;
+  const pedal=document.createElement('div');
+  pedal.style.animationDelay=`${index*0.05}s`;
+  pedal.innerHTML=`<ul class="pedal__controls"></ul>
+    <div class="pedal__on-off">
+      <output class="pedal__led"></o>
+      <div class="pedal__double-button">
+        <button type="button" class="pedal__button" data-label aria-label="Loop">LOOP</button>
+        <button type="button" class="pedal__button" data-label aria-label="Stop">STOP</button>
+      </div>
+    </div>
+    <h2>for(loop)</h2>
+    <span class="pedal__jack"></span><span class="pedal__jack"></span>`;
+  pedal.classList.add('pedal','pedal--looper'); pedal.dataset.type='looper';
+  const cassette=document.createElement('div'); cassette.classList.add('cassette');
+  cassette.innerHTML=`<span class="cassette__window"></span><span class="cassette__head"></span><span class="cassette__head"></span>`;
+  pedal.appendChild(cassette);
+  const led=pedal.querySelector('.pedal__led');
+  const loopBtn=pedal.querySelector('[aria-label="Loop"]'), stopBtn=pedal.querySelector('[aria-label="Stop"]');
+  led.dataset.state='';
+  loopBtn.addEventListener('click',()=>{if(recHead===STATES.empty){if(recorder.state==='inactive'){led.dataset.state='recording';recorder.start();}else{recHead=STATES.idle;recorder.stop();}}else{recHead=STATES.prepared;}});
+  stopBtn.addEventListener('click',()=>{if(recorder.state==='recording'){recHead=STATES.cease;recorder.stop();return;}recHead=audio.paused?STATES.idle:STATES.cease;led.dataset.state=audio.paused?'playing':'';audio[audio.paused?'play':'pause']();audio.currentTime=0;});
+  window.addEventListener('MIDI',({detail})=>{if(detail===121)loopBtn.dispatchEvent(new Event('click',{bubbles:true}));else if(detail===122)stopBtn.dispatchEvent(new Event('click',{bubbles:true}));else if(detail===123){audio.pause();audio.currentTime=0;audio.removeAttribute('src');recHead=STATES.empty;led.dataset.state='';}});
+  createRotaryKnob({pedal,name:'volume',label:'Volume',max:2,value:def.volume,onInput:updatePot(vol.gain)});
+  $pedalboard.appendChild(pedal); return output;
+}
+
+/* ================================================================
+   LOAD ENGINE
+================================================================ */
+async function load(LIVE) {
+  window.ctx = new AudioContext();
+  audioStarted = true;
+
+  document.getElementById('app').classList.add('visible');
+  document.getElementById('led-audio').classList.add('active');
+  document.getElementById('status-text').textContent = LIVE ? 'LIVE INPUT' : 'CLIP PLAYING';
+
+  const clip = document.getElementById('audio-clip');
+
+  const onError = msg => { showToast(msg); };
+
+  // MIDI
+  try {
+    const midi = await navigator.requestMIDIAccess();
+    midi.inputs.forEach(e => { e.onmidimessage=({data})=>{ if(data[0]===144)window.dispatchEvent(new CustomEvent('MIDI',{detail:data[1]})); if(data[0]===176)window.dispatchEvent(new CustomEvent('MIDIEXP',{detail:data[2]})); }; });
+    document.getElementById('midi-status').style.display='flex';
+  } catch {}
+
+  // IR
+  try {
+    const resp = await fetch('assets/Conic Long Echo Hall.wav');
+    const ab = await resp.arrayBuffer();
+    await ctx.decodeAudioData(ab, b => { buffer=b; });
+  } catch { onError('Failed to load reverb IR'); }
+
+  // Source
+  if (LIVE) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      source = ctx.createMediaStreamSource(stream);
+    } catch { onError("Couldn't access microphone"); return; }
+  } else {
+    source = ctx.createMediaElementSource(clip);
+    clip.muted=false; clip.volume=1; clip.currentTime=2; clip.play();
+  }
+
+  // Analysers
+  analyser = ctx.createAnalyser(); analyser.fftSize=2048;
+  analyserL = ctx.createAnalyser(); analyserL.fftSize=256;
+  analyserR = ctx.createAnalyser(); analyserR.fftSize=256;
+
+  // Wire source → analysers → destination (initial empty board)
+  source.connect(analyser);
+  const split=ctx.createChannelSplitter(2);
+  source.connect(split); split.connect(analyserL,0); split.connect(analyserR,1);
+  source.connect(ctx.destination);
+  chainTail=source;
+
+  // Enable sidebar now
+  buildSidebar();
+}
+
+/* ================================================================
+   SAVE MODAL
+================================================================ */
+document.getElementById('save-preset-btn').onclick = () => {
+  if (!audioStarted) { showToast('Start audio first'); return; }
+  document.getElementById('save-modal').classList.remove('hidden');
+  document.getElementById('preset-name-input').value='';
+  document.getElementById('preset-name-input').focus();
+};
+document.getElementById('modal-cancel').onclick = () => document.getElementById('save-modal').classList.add('hidden');
+document.getElementById('modal-confirm').onclick = () => {
+  const name = document.getElementById('preset-name-input').value;
+  savePreset(name);
+  document.getElementById('save-modal').classList.add('hidden');
+};
+document.getElementById('preset-name-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('modal-confirm').click();
+  if (e.key === 'Escape') document.getElementById('save-modal').classList.add('hidden');
+});
+document.getElementById('save-modal').addEventListener('click', e => {
+  if (e.target === e.currentTarget) e.currentTarget.classList.add('hidden');
+});
+
+/* ================================================================
+   CLEAR BOARD
+================================================================ */
+document.getElementById('clear-board-btn').onclick = () => {
+  if (!audioStarted) return;
+  if (pedalChain.length === 0) return;
+  clearBoard();
+  setActivePresetChip(null);
+  showToast('Board cleared', 'success');
+};
+
+/* ================================================================
+   TAP BPM
+================================================================ */
+document.getElementById('tap-btn').onclick = window.tapBPM;
+
+/* ================================================================
+   SPLASH → START
+================================================================ */
+renderPresetChips(); // show saved presets immediately
+
+function startApp(live) {
+  document.getElementById('splash').classList.add('hidden');
+  load(live);
+}
+document.getElementById('btn-live').onclick = () => startApp(true);
+document.getElementById('btn-clip').onclick = () => startApp(false);
+
+</script>
+</body>
+</html>
